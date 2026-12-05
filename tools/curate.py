@@ -99,7 +99,30 @@ def _save_state(root: Path, **kw):
     if "pending_proposals" in d:                     # 置顶（不排序，保插入序）
         d = {"schema": d.pop("schema"), "pending_proposals": d.pop("pending_proposals"), **d}
     _atomic_write(root / STATE, json.dumps(d, ensure_ascii=False, indent=2) + "\n")
+    if "pending_proposals" in kw:
+        _sync_readpack(root, int(kw["pending_proposals"]))
     return d
+
+
+def _sync_readpack(root: Path, n: int) -> None:
+    """把提案数写回速读包首行「待确认：N 条」——治 D2「显示面不自动同步」。
+
+    2026-11-23 立（外部评审 D2）：原设计只靠人工手改速读包，等于
+    「测试失败后改输入数据让它变绿」。此处改为状态落盘后**自动**回写，
+    免人工。件缺失或约定行缺失 ⇒ **出声，不静默**；其余内容一字不动。
+    """
+    rp = root / "01-记忆档案" / "记忆工程" / "会话速读包.md"
+    if not rp.is_file():
+        print("[WARN] 同步显示面：未见 %s ⇒ 未同步（**出声，不静默**）" % rp.name)
+        return
+    t = rp.read_text(encoding="utf-8", errors="replace")
+    new, cnt = re.subn(r"(待确认\**\s*[:：]\s*\**\s*)\d+", r"\g<1>%d" % n, t, count=1)
+    if cnt == 0:
+        print("[WARN] 同步显示面：速读包未见「待确认：N 条」约定行 ⇒ 未同步（**出声**）")
+        return
+    if new != t:
+        _atomic_write(rp, new)
+        print("[OK] 显示面已同步：待确认 = %d（自动，未手改）" % n)
 
 
 def _sha(b: bytes) -> str:
@@ -199,13 +222,21 @@ def _verify_chain(root: Path):
 
 # ────────────────────────── 件 2：提案生成 ──────────────────────────
 def _parse_ttl(root: Path, kit: Path):
-    """调既有 `ttl_sweep.py --dry-run`（**复用不重造** · `R-38`），宽松解析其输出。"""
+    """调既有 `ttl_sweep.py`（**复用不重造** · `R-38`），宽松解析其输出。
+    2026-11-23 修：原传 `--dry-run`，而 `ttl_sweep.py` 无此参数 ⇒ argparse rc=2、
+    报错文本被当正常输出解析 ⇒ 候选恒 0（真库「提案 0 条」实为假零）。
+    `ttl_sweep` 默认即 dry-run 模式，无需该参数。另加返回码检查：失败必须出声。"""
     s = kit / "tools" / "ttl_sweep.py"
     if not s.is_file():
         print("[WARN] 取不到 %s ⇒ 跳过到期扫描（**出声，不静默**）" % s)
         return []
-    cp = subprocess.run([sys.executable, "-B", str(s), "--root", str(root), "--dry-run"],
+    cp = subprocess.run([sys.executable, "-B", str(s), "--root", str(root)],
                         capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if cp.returncode != 0:
+        tail = ((cp.stderr or cp.stdout or "").strip().splitlines() or [""])[-1]
+        print("[WARN] ttl_sweep 退出码 %d ⇒ 到期扫描未取到结果（**出声，不静默**）：%s"
+              % (cp.returncode, tail))
+        return []
     txt = (cp.stdout or "") + (cp.stderr or "")
     found = []
     for m in re.finditer(r"([0-9A-Za-z_\-./\u4e00-\u9fa5]+\.md)", txt):

@@ -47,7 +47,7 @@ HEADER = ["ts", "action", "role", "target", "sha256", "bytes", "operator", "scop
           "spec_version", "tool_version", "related", "lib_digest_pre", "lib_digest_post",
           "prev_hash", "row_hash"]
 TOOL_VERSION = "purge/1.0"
-BOUNDARY_4 = ("**本库根**", "**逻辑删除**", "**不含库外与宿主侧**", "**自存证 ≠ 第三方公证**")
+BOUNDARY_4 = ("**本库根**", "**删除文件（不擦除扇区）**", "**不含库外与宿主侧**", "**自存证 ≠ 第三方公证**")
 
 
 # ────────────────────────── 基础设施 ──────────────────────────

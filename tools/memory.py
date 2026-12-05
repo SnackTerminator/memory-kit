@@ -362,7 +362,8 @@ def cmd_search(root: Path, kw: str, layer: str, limit: int, as_json: bool, face:
     if as_json:
         print(json.dumps({"query": kw, "scanned": scanned, "hits": hits}, ensure_ascii=False))
     else:
-        print(f"-- 扫描 {scanned} 件 ｜ 命中 {len(hits)} 处")
+        _early = "（命中数够 --limit 即停，非全库件数）" if limit else ""
+        print(f"-- 扫描 {scanned} 件{_early} ｜ 命中 {len(hits)} 处")
         for h in hits:
             print(f"{h['path']}:{h['line']}: {h['text']}")
     return 0 if hits else 1

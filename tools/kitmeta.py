@@ -25,6 +25,7 @@ L2 条目＝markdown 件，头部带**极简 YAML 子集** frontmatter（只支�
 
 **无 frontmatter 或 frontmatter 内无 `layer:` 的件 ⇒ 不视为 L2 条目**（直接跳过）。
 """
+import json
 import os
 import re
 from pathlib import Path
@@ -123,20 +124,53 @@ SECTION_FILES = ("ERRORS.md", "LEARNINGS.md")   # 单册原名件（常量名保
 SECTION_PREFIXES = ("ERRORS", "LEARNINGS")
 
 
-def _is_section_file(fn: str) -> bool:
-    """`.learnings` 大件的「册」判定（原名件 ＋ 分册件同权；备份/冲突件不算）。
+_BOOKS_CACHE = {}
 
-    判据：`<前缀>.md` 或 `<前缀>_<任意>.md`。`ERRORS.md.bak_…` / `ERRORS.md.corrupted_…`
-    因不以 `.md` 结尾而天然排除。
+
+def _books_names(folder):
+    """从 `<folder>/books.json` 读在册文件名（active ∪ quarantined）。
+
+    2026-11-11 加（`O-161`/B2）：册判定改由**清单**驱动，不再按文件名前缀猜。
+    清单缺失或损坏 ⇒ 返回 None ⇒ 调用方退回 `SECTION_PREFIXES` 前缀规则（降级不崩）。
+    """
+    try:
+        p = Path(folder) / "books.json"
+        if not p.is_file():
+            return None
+        mt = p.stat().st_mtime
+        hit = _BOOKS_CACHE.get(str(p))
+        if hit and hit[0] == mt:
+            return hit[1]
+        d = json.loads(p.read_text(encoding="utf-8"))
+        names = set()
+        for k in ("active", "quarantined"):
+            for it in (d.get(k) or []):
+                if isinstance(it, dict) and it.get("file"):
+                    names.add(it["file"])
+        _BOOKS_CACHE[str(p)] = (mt, names)
+        return names
+    except Exception:
+        return None
+
+
+def _is_section_file(fn: str, folder=None) -> bool:
+    """`.learnings` 大件的「册」判定。
+
+    优先级：`<folder>/books.json` 的 active ∪ quarantined（清单为准）
+            ⇒ 无清单时退回前缀规则（`<前缀>.md` 或 `<前缀>_<任意>.md`）。
+    `ERRORS.md.bak_…` / `ERRORS.md.corrupted_…` 因不以 `.md` 结尾而天然排除。
     """
     if not fn.lower().endswith(".md"):
         return False
+    names = _books_names(folder) if folder else None
+    if names is not None:
+        return fn in names
     stem = fn[:-3]
     return any(stem == p or stem.startswith(p + "_") for p in SECTION_PREFIXES)
 SNAPSHOT_MARKERS = ("快照", "归档", "_hist")   # 历史副本目录，不计入 L2 条目数
 # 编号位数取 \d{2,4}：**早期条目是两位编号**（`L10`–`L99` 共 61 条），
 # 首版写 \d{3,4} 把它们整批漏掉（实测 259 → 320）⇒ 口径必须从宽。
-SECTION_RE = re.compile(r"^(#{2,4})\s+([EL]\d{2,4})\b(.*)$", re.M)
+SECTION_RE = re.compile(r"^(#{2,4})\s+([EL]\d{1,4})\b(.*)$", re.M)
 
 
 def split_sections(body: str, rel: str):
@@ -177,7 +211,7 @@ def iter_l2(root: Path):
             if "layer" in meta:
                 yield p, rel, meta, body
                 continue
-            if _is_section_file(fn):                     # ← 章节模式（原名件 ＋ 分册件）
+            if _is_section_file(fn, dp):                 # ← 章节模式（册清单见 books.json）
                 for m2, seg in split_sections(body, rel):
                     yield p, rel, m2, seg
 

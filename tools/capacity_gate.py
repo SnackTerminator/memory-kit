@@ -51,8 +51,15 @@ def evaluate(items, conf):
     for rel, size in items:
         if max_chars > 0 and size > max_chars:
             hits.append((rel, size, max_chars, "须蒸馏或拆分"))
+    _top = per_book.most_common(1)[0] if per_book else ("-", 0)
     obs = (f"L2 条目 {n} / 共 {len(per_book)} 册 ｜ 单册上限 {max_items} ｜ "
            f"单件上限 {max_chars} 字符 ｜ 超限件 {len(hits)}")
+    # ★ 2026-11-11 加（承外部评审「增长机制咨询」）：**总量看板 · 不判红**。
+    #   `O-145` 把判据从「全库总条目」改成「每册各自」后，代码里**没有总量项** ⇒
+    #   1025 条无闸、5000 条也无闸，闸常绿而池子膨胀。本行只让这件事可见，不恢复硬闸。
+    obs += (f"\n-- 看板（不判红）：总条数 {n} ｜ 册数 {len(per_book)} ｜ "
+            f"最大册 {_top[0]} = {_top[1]}（{_top[1] * 100 // max(n, 1)}%）"
+            f" ｜ 净增·天需历史基线，见 02-工作日志/流水")
     return hits, obs
 
 
